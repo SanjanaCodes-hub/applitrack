@@ -13,6 +13,7 @@ import { ApplicationModal } from "@/components/ApplicationModal";
 
 interface DashboardClientProps {
   initialApplications: Application[];
+  userEmail: string;
 }
 
 function formatDate(isoDate: string): string {
@@ -31,7 +32,10 @@ function formatStipend(stipend?: number): string {
   return `₹${stipend.toLocaleString("en-IN")}/mo`;
 }
 
-export function DashboardClient({ initialApplications }: DashboardClientProps) {
+export function DashboardClient({
+  initialApplications,
+  userEmail,
+}: DashboardClientProps) {
   const [applications, setApplications] = useState<Application[]>(initialApplications);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | "all">("all");
@@ -94,7 +98,7 @@ export function DashboardClient({ initialApplications }: DashboardClientProps) {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <Navbar onAddClick={openAddModal} />
+     <Navbar userEmail={userEmail} onAddClick={openAddModal} />
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
@@ -103,7 +107,7 @@ export function DashboardClient({ initialApplications }: DashboardClientProps) {
               Applications
             </h1>
             <p className="text-sm text-slate-500">
-              Mock data mode — connecting to Supabase on Day 3.
+             Connected to Supabase PostgreSQL — mutations persist on Day 4.
             </p>
           </div>
           <p className="text-xs font-medium text-slate-500">

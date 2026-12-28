@@ -6,15 +6,20 @@ import {
   type Application,
   type ApplicationStatus,
 } from "@/types/application";
+import { applicationSchema } from "@/lib/validations/application";
 
 interface ApplicationModalProps {
   initialData: Application | null;
+  isSaving: boolean;
+  serverError: string | null;
   onClose: () => void;
-  onSave: (data: Omit<Application, "id">, existingId?: string) => void;
+  onSave: (data: Omit<Application, "id">, existingId?: string) => Promise<void>;
 }
 
 export function ApplicationModal({
   initialData,
+  isSaving,
+  serverError,
   onClose,
   onSave,
 }: ApplicationModalProps) {
@@ -35,60 +40,67 @@ export function ApplicationModal({
   );
   const [followUpAt, setFollowUpAt] = useState(initialData?.followUpAt ?? "");
   const [notes, setNotes] = useState(initialData?.notes ?? "");
-  const [error, setError] = useState("");
+  const [validationError, setValidationError] = useState("");
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !isSaving) onClose();
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [isSaving, onClose]);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!company.trim() || !role.trim() || !location.trim()) {
-      setError("Company, role, and location are required.");
-      return;
-    }
-
     const trimmedStipend = stipend.trim();
-    const parsedStipend = trimmedStipend === "" ? undefined : Number(trimmedStipend);
-    if (parsedStipend !== undefined && (Number.isNaN(parsedStipend) || parsedStipend < 0)) {
-      setError("Stipend must be a valid positive number.");
+    const parsedStipend =
+      trimmedStipend === "" ? null : Number(trimmedStipend);
+
+    if (parsedStipend !== null && Number.isNaN(parsedStipend)) {
+      setValidationError("Stipend must be a valid number.");
       return;
     }
 
-    const trimmedUrl = jobUrl.trim();
-    if (
-      trimmedUrl !== "" &&
-      !trimmedUrl.startsWith("https://") &&
-      !trimmedUrl.startsWith("http://")
-    ) {
-      setError("Job URL must start with https:// or http://");
+    const result = applicationSchema.safeParse({
+      company,
+      role,
+      location,
+      stipend: parsedStipend,
+      jobUrl: jobUrl.trim() || null,
+      status,
+      appliedAt,
+      followUpAt: followUpAt || null,
+      notes: notes.trim() || null,
+    });
+
+    if (!result.success) {
+      setValidationError(
+        result.error.issues[0]?.message ?? "Please check your inputs."
+      );
       return;
     }
 
-    setError("");
-    onSave(
+    setValidationError("");
+    await onSave(
       {
-        company: company.trim(),
-        role: role.trim(),
-        location: location.trim(),
-        stipend: parsedStipend,
-        jobUrl: trimmedUrl || undefined,
-        status,
-        appliedAt,
-        followUpAt: followUpAt || undefined,
-        notes: notes.trim() || undefined,
+        company: result.data.company,
+        role: result.data.role,
+        location: result.data.location,
+        stipend: result.data.stipend ?? undefined,
+        jobUrl: result.data.jobUrl ?? undefined,
+        status: result.data.status,
+        appliedAt: result.data.appliedAt,
+        followUpAt: result.data.followUpAt ?? undefined,
+        notes: result.data.notes ?? undefined,
       },
       initialData?.id
     );
   }
 
+  const displayError = validationError || serverError;
   const inputClass =
-    "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10";
+    "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:bg-slate-50";
 
   return (
     <div
@@ -96,7 +108,9 @@ export function ApplicationModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="application-modal-title"
-      onClick={onClose}
+      onClick={() => {
+        if (!isSaving) onClose();
+      }}
     >
       <div
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
@@ -112,24 +126,25 @@ export function ApplicationModal({
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
               {isEditing
-                ? "Update details, stage, or follow-up notes."
+                ? "Changes save straight to PostgreSQL."
                 : "Track a new internship opportunity."}
             </p>
           </div>
           <button
             type="button"
+            disabled={isSaving}
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
           >
             ✕
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {error && (
+          {displayError && (
             <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-              {error}
+              {displayError}
             </p>
           )}
 
@@ -141,6 +156,7 @@ export function ApplicationModal({
               <input
                 id="company"
                 type="text"
+                disabled={isSaving}
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
                 placeholder="e.g. Razorpay"
@@ -155,6 +171,7 @@ export function ApplicationModal({
               <input
                 id="role"
                 type="text"
+                disabled={isSaving}
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
                 placeholder="e.g. Full-Stack Intern"
@@ -171,6 +188,7 @@ export function ApplicationModal({
               <input
                 id="location"
                 type="text"
+                disabled={isSaving}
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="e.g. Remote / Bengaluru"
@@ -187,6 +205,7 @@ export function ApplicationModal({
                 type="number"
                 min="0"
                 step="500"
+                disabled={isSaving}
                 value={stipend}
                 onChange={(e) => setStipend(e.target.value)}
                 placeholder="e.g. 30000"
@@ -202,6 +221,7 @@ export function ApplicationModal({
               </label>
               <select
                 id="status"
+                disabled={isSaving}
                 value={status}
                 onChange={(e) => setStatus(e.target.value as ApplicationStatus)}
                 className={inputClass}
@@ -221,6 +241,7 @@ export function ApplicationModal({
               <input
                 id="appliedAt"
                 type="date"
+                disabled={isSaving}
                 value={appliedAt}
                 onChange={(e) => setAppliedAt(e.target.value)}
                 className={inputClass}
@@ -234,6 +255,7 @@ export function ApplicationModal({
               <input
                 id="followUpAt"
                 type="date"
+                disabled={isSaving}
                 value={followUpAt}
                 onChange={(e) => setFollowUpAt(e.target.value)}
                 className={inputClass}
@@ -248,6 +270,7 @@ export function ApplicationModal({
             <input
               id="jobUrl"
               type="url"
+              disabled={isSaving}
               value={jobUrl}
               onChange={(e) => setJobUrl(e.target.value)}
               placeholder="https://company.com/careers/intern"
@@ -262,6 +285,7 @@ export function ApplicationModal({
             <textarea
               id="notes"
               rows={3}
+              disabled={isSaving}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Resume version used, recruiter contact, next steps..."
@@ -272,16 +296,22 @@ export function ApplicationModal({
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
+              disabled={isSaving}
               onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+              disabled={isSaving}
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isEditing ? "Save Changes" : "Create Application"}
+              {isSaving
+                ? "Saving..."
+                : isEditing
+                  ? "Save Changes"
+                  : "Create Application"}
             </button>
           </div>
         </form>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   STATUS_OPTIONS,
   type Application,
@@ -14,6 +14,11 @@ import { ApplicationModal } from "@/components/ApplicationModal";
 interface DashboardClientProps {
   initialApplications: Application[];
   userEmail: string;
+}
+
+interface ToastState {
+  type: "success" | "error";
+  message: string;
 }
 
 function formatDate(isoDate: string): string {
@@ -36,12 +41,23 @@ export function DashboardClient({
   initialApplications,
   userEmail,
 }: DashboardClientProps) {
-  const [applications, setApplications] = useState<Application[]>(initialApplications);
+  const [applications, setApplications] =
+    useState<Application[]>(initialApplications);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | "all">("all");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingApp, setEditingApp] = useState<Application | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Application | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredApplications = applications.filter((app) => {
@@ -57,38 +73,106 @@ export function DashboardClient({
 
   function openAddModal() {
     setEditingApp(null);
+    setModalError(null);
     setIsModalOpen(true);
   }
 
   function openEditModal(app: Application) {
     setEditingApp(app);
+    setModalError(null);
     setIsModalOpen(true);
   }
 
   function closeModal() {
     setIsModalOpen(false);
     setEditingApp(null);
+    setModalError(null);
   }
 
-  function handleSave(data: Omit<Application, "id">, existingId?: string) {
-    if (existingId) {
-      setApplications((prev) =>
-        prev.map((app) => (app.id === existingId ? { ...data, id: existingId } : app))
-      );
-    } else {
-      const newApplication: Application = {
-        ...data,
-        id: crypto.randomUUID(),
+  async function handleSave(data: Omit<Application, "id">, existingId?: string) {
+    setIsSaving(true);
+    setModalError(null);
+
+    try {
+      const url = existingId
+        ? `/api/applications/${existingId}`
+        : "/api/applications";
+      const method = existingId ? "PATCH" : "POST";
+
+      const response = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+
+      const payload = (await response.json()) as {
+        data?: Application;
+        error?: string;
       };
-      setApplications((prev) => [newApplication, ...prev]);
+
+      if (!response.ok || !payload.data) {
+        setModalError(payload.error ?? "Something went wrong. Please try again.");
+        return;
+      }
+
+      const savedApp = payload.data;
+      if (existingId) {
+        setApplications((prev) =>
+          prev.map((app) => (app.id === existingId ? savedApp : app))
+        );
+        setToast({
+          type: "success",
+          message: `Updated ${savedApp.company}.`,
+        });
+      } else {
+        setApplications((prev) => [savedApp, ...prev]);
+        setToast({
+          type: "success",
+          message: `Added ${savedApp.company} to your pipeline.`,
+        });
+      }
+      closeModal();
+    } catch {
+      setModalError("Network error. Please check your connection and try again.");
+    } finally {
+      setIsSaving(false);
     }
-    closeModal();
   }
 
-  function handleConfirmDelete() {
+  async function handleConfirmDelete() {
     if (!deleteTarget) return;
-    setApplications((prev) => prev.filter((app) => app.id !== deleteTarget.id));
-    setDeleteTarget(null);
+    setIsDeleting(true);
+
+    try {
+      const response = await fetch(`/api/applications/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+
+      const payload = (await response.json()) as { error?: string };
+
+      if (!response.ok) {
+        setToast({
+          type: "error",
+          message: payload.error ?? "Failed to delete application.",
+        });
+        return;
+      }
+
+      const deletedCompany = deleteTarget.company;
+      setApplications((prev) => prev.filter((app) => app.id !== deleteTarget.id));
+      setDeleteTarget(null);
+      setToast({
+        type: "success",
+        message: `Removed ${deletedCompany}.`,
+      });
+    } catch {
+      setToast({
+        type: "error",
+        message: "Network error while deleting. Please try again.",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
   }
 
   function clearFilters() {
@@ -98,7 +182,7 @@ export function DashboardClient({
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-     <Navbar userEmail={userEmail} onAddClick={openAddModal} />
+      <Navbar userEmail={userEmail} onAddClick={openAddModal} />
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
@@ -107,7 +191,7 @@ export function DashboardClient({
               Applications
             </h1>
             <p className="text-sm text-slate-500">
-             Connected to Supabase PostgreSQL — mutations persist on Day 4.
+              Synced live with Supabase PostgreSQL &amp; Row-Level Security.
             </p>
           </div>
           <p className="text-xs font-medium text-slate-500">
@@ -203,10 +287,7 @@ export function DashboardClient({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredApplications.map((app) => (
-                    <tr
-                      key={app.id}
-                      className="transition hover:bg-slate-50/80"
-                    >
+                    <tr key={app.id} className="transition hover:bg-slate-50/80">
                       <td className="px-4 py-3.5 align-top">
                         <div className="font-medium text-slate-900">
                           {app.jobUrl &&
@@ -226,7 +307,10 @@ export function DashboardClient({
                         </div>
                         <div className="text-xs text-slate-600">{app.role}</div>
                         {app.notes && (
-                          <p className="mt-1 max-w-xs truncate text-xs text-slate-400" title={app.notes}>
+                          <p
+                            className="mt-1 max-w-xs truncate text-xs text-slate-400"
+                            title={app.notes}
+                          >
                             {app.notes}
                           </p>
                         )}
@@ -275,6 +359,8 @@ export function DashboardClient({
         <ApplicationModal
           key={editingApp?.id ?? "new"}
           initialData={editingApp}
+          isSaving={isSaving}
+          serverError={modalError}
           onClose={closeModal}
           onSave={handleSave}
         />
@@ -285,7 +371,9 @@ export function DashboardClient({
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
-          onClick={() => setDeleteTarget(null)}
+          onClick={() => {
+            if (!isDeleting) setDeleteTarget(null);
+          }}
         >
           <div
             className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl"
@@ -295,26 +383,50 @@ export function DashboardClient({
               Delete application?
             </h2>
             <p className="mt-2 text-sm text-slate-600">
-              This will remove <span className="font-medium">{deleteTarget.company}</span>{" "}
-              ({deleteTarget.role}) from your tracker.
+              This will permanently remove{" "}
+              <span className="font-medium">{deleteTarget.company}</span> (
+              {deleteTarget.role}) from your database.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
+                disabled={isDeleting}
                 onClick={() => setDeleteTarget(null)}
-                className="rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={isDeleting}
                 onClick={handleConfirmDelete}
-                className="rounded-lg bg-rose-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-rose-700"
+                className="rounded-lg bg-rose-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Delete
+                {isDeleting ? "Deleting..." : "Delete"}
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className={`fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium shadow-lg ${
+            toast.type === "success"
+              ? "bg-slate-900 text-white"
+              : "bg-rose-600 text-white"
+          }`}
+        >
+          <span>{toast.message}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast(null)}
+            className="text-white/70 hover:text-white"
+          >
+            ✕
+          </button>
         </div>
       )}
     </div>

@@ -30,10 +30,11 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const pathname = request.nextUrl.pathname;
+    const pathname = request.nextUrl.pathname;
   const isLoginRoute = pathname.startsWith("/login");
+  const isApiRoute = pathname.startsWith("/api/");
 
-  if (!user && !isLoginRoute) {
+  if (!user && !isLoginRoute && !isApiRoute) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     return NextResponse.redirect(loginUrl);

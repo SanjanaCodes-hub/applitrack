@@ -1,24 +1,23 @@
-import type { Application } from "@/types/application";
+import type { ApplicationStatus } from "@/types/application";
 
 interface SummaryStripProps {
-  applications: Application[];
+  statusCounts: Record<ApplicationStatus, number>;
 }
 
-export function SummaryStrip({ applications }: SummaryStripProps) {
-  const total = applications.length;
-  const active = applications.filter(
-    (app) => app.status !== "saved" && app.status !== "rejected"
-  ).length;
-  const oaCount = applications.filter((app) => app.status === "oa").length;
-  const interviewCount = applications.filter((app) => app.status === "interview").length;
-  const offerCount = applications.filter((app) => app.status === "offer").length;
+export function SummaryStrip({ statusCounts }: SummaryStripProps) {
+  const total = Object.values(statusCounts).reduce((sum, n) => sum + n, 0);
+  const active =
+    statusCounts.applied +
+    statusCounts.oa +
+    statusCounts.interview +
+    statusCounts.offer;
 
   const stats = [
     { label: "Total Tracked", value: total, accent: "text-slate-900" },
     { label: "Active Pipeline", value: active, accent: "text-blue-700" },
-    { label: "OA / Tests", value: oaCount, accent: "text-amber-700" },
-    { label: "Interviews", value: interviewCount, accent: "text-purple-700" },
-    { label: "Offers", value: offerCount, accent: "text-emerald-700" },
+    { label: "OA / Tests", value: statusCounts.oa, accent: "text-amber-700" },
+    { label: "Interviews", value: statusCounts.interview, accent: "text-purple-700" },
+    { label: "Offers", value: statusCounts.offer, accent: "text-emerald-700" },
   ];
 
   return (
